@@ -155,10 +155,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(settings)
 
         menu.addItem(.separator())
+        // No ⌘Q on purpose: it would fire whenever this menu is open, and this app is meant to stay running.
         let quit = NSMenuItem(
             title: mic.isMuted ? "Quit and Unmute" : "Quit MicMute",
             action: #selector(quit),
-            keyEquivalent: "q"
+            keyEquivalent: ""
         )
         quit.target = self
         menu.addItem(quit)
