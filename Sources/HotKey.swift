@@ -7,25 +7,31 @@ import Carbon.HIToolbox
 final class HotKey {
     private var hotKeyRef: EventHotKeyRef?
     private var handlerRef: EventHandlerRef?
-    private let action: () -> Void
+    private let onPress: () -> Void
+    private let onRelease: () -> Void
 
-    /// Fails if the combo is already claimed by another app.
-    init?(keyCode: UInt32, modifiers: UInt32, action: @escaping () -> Void) {
-        self.action = action
+    init?(keyCode: UInt32, modifiers: UInt32, onPress: @escaping () -> Void, onRelease: @escaping () -> Void) {
+        self.onPress = onPress
+        self.onRelease = onRelease
 
-        var eventType = EventTypeSpec(
-            eventClass: OSType(kEventClassKeyboard),
-            eventKind: UInt32(kEventHotKeyPressed)
-        )
+        var eventTypes = [
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased)),
+        ]
         let installStatus = InstallEventHandler(
             GetApplicationEventTarget(),
-            { _, _, userData in
-                guard let userData else { return OSStatus(eventNotHandledErr) }
-                Unmanaged<HotKey>.fromOpaque(userData).takeUnretainedValue().action()
+            { _, event, userData in
+                guard let event, let userData else { return OSStatus(eventNotHandledErr) }
+                let hotKey = Unmanaged<HotKey>.fromOpaque(userData).takeUnretainedValue()
+                switch Int(GetEventKind(event)) {
+                case kEventHotKeyPressed: hotKey.onPress()
+                case kEventHotKeyReleased: hotKey.onRelease()
+                default: return OSStatus(eventNotHandledErr)
+                }
                 return noErr
             },
-            1,
-            &eventType,
+            eventTypes.count,
+            &eventTypes,
             Unmanaged.passUnretained(self).toOpaque(),
             &handlerRef
         )

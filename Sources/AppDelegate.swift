@@ -2,6 +2,7 @@ import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private static let emojiIconKey = "useEmojiIcon"
+    private static let holdToTalkKey = "holdToTalk"
 
     private let mic = MicController()
     private let hud = HUD()
@@ -19,15 +20,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         set { UserDefaults.standard.set(newValue, forKey: AppDelegate.emojiIconKey) }
     }
 
+    private var holdToTalk: Bool {
+        get { UserDefaults.standard.bool(forKey: AppDelegate.holdToTalkKey) }
+        set { UserDefaults.standard.set(newValue, forKey: AppDelegate.holdToTalkKey) }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        UserDefaults.standard.register(defaults: [AppDelegate.holdToTalkKey: true])
+
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
 
-        hotKey = HotKey(keyCode: Config.hotKeyCode, modifiers: Config.hotKeyModifiers) { [weak self] in
-            self?.mic.toggle()
-        }
+        hotKey = HotKey(
+            keyCode: Config.hotKeyCode,
+            modifiers: Config.hotKeyModifiers,
+            onPress: { [weak self] in self?.hotKeyPressed() },
+            onRelease: { [weak self] in self?.hotKeyReleased() }
+        )
 
         mic.onChange = { [weak self] in self?.showCurrentState() }
         showCurrentState()
@@ -56,6 +67,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         button.setAccessibilityLabel(StatusIcon.description(for: state))
     }
 
+    // MARK: - Hotkey: tap to toggle, hold to talk
+
+    /// Uptime at which the hotkey went down; nil while it's up.
+    private var hotKeyDownSince: TimeInterval?
+    private var pressUnmuted = false
+    private var releaseMonitor: Timer?
+
+    private func hotKeyPressed() {
+        guard hotKeyDownSince == nil else { return } // key repeat while held
+        hotKeyDownSince = ProcessInfo.processInfo.systemUptime
+        pressUnmuted = mic.isMuted
+        mic.toggle()
+
+        // Second opinion on the release. If the modifiers come up before the key, or the release
+        // event never arrives, this still ends the hold, so push-to-talk can't get stuck on.
+        let monitor = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
+            if !NSEvent.modifierFlags.contains(Config.menuModifiers) { self?.hotKeyReleased() }
+        }
+        RunLoop.main.add(monitor, forMode: .common)
+        releaseMonitor = monitor
+    }
+
+    private func hotKeyReleased() {
+        guard let downSince = hotKeyDownSince else { return }
+        hotKeyDownSince = nil
+        releaseMonitor?.invalidate()
+        releaseMonitor = nil
+
+        // A long hold only ever re-mutes. A slow press can err toward muted, never toward live.
+        let held = ProcessInfo.processInfo.systemUptime - downSince
+        if holdToTalk, pressUnmuted, held >= Config.holdToTalkThreshold, !mic.isMuted {
+            mic.setMuted(true)
+        }
+    }
+
     // MARK: - Menu
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -71,23 +117,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(toggle)
 
         if hotKey == nil {
-            menu.addItem(warningItem("Hotkey couldn't be registered"))
+            menu.addItem(infoItem("Hotkey couldn't be registered"))
         }
 
         menu.addItem(.separator())
-        menu.addItem(.sectionHeader(title: "Input Devices"))
-        for device in mic.devices {
-            menu.addItem(menuItem(for: device))
+        menu.addItem(.sectionHeader(title: "Microphones"))
+        // Virtual devices aren't managed, so listing them is just noise.
+        let mics = mic.devices.filter { !$0.isRelay }
+        if mics.isEmpty {
+            menu.addItem(infoItem("None found"))
+        }
+        for device in mics {
+            menu.addItem(infoItem(device.name, badge: badge(for: device.status)))
         }
         if !mic.sawAllDevices {
-            menu.addItem(warningItem("Couldn't read the full device list"))
+            menu.addItem(infoItem("Couldn't read the full device list"))
         }
 
         menu.addItem(.separator())
-        let emoji = NSMenuItem(title: "Emoji Icon", action: #selector(toggleEmojiIcon), keyEquivalent: "")
-        emoji.target = self
-        emoji.state = useEmojiIcon ? .on : .off
-        menu.addItem(emoji)
+        menu.addItem(checkItem(
+            "Hold \(Config.hotKeyLabel) to Talk",
+            isOn: holdToTalk,
+            action: #selector(toggleHoldToTalk)
+        ))
+        menu.addItem(launchAtLoginItem())
+        menu.addItem(checkItem("Emoji Icon", isOn: useEmojiIcon, action: #selector(toggleEmojiIcon)))
 
         menu.addItem(.separator())
         let quit = NSMenuItem(
@@ -99,33 +153,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(quit)
     }
 
-    private func menuItem(for device: InputDevice) -> NSMenuItem {
-        let item = NSMenuItem(title: device.name, action: nil, keyEquivalent: "")
-        if device.isRelay {
-            item.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: nil)
-            item.badge = NSMenuItemBadge(string: "Virtual")
-            return item
+    private func badge(for status: InputDevice.Status) -> String {
+        switch status {
+        case .muted: return "Muted"
+        case .live: return "Live"
+        case .bestEffort: return "May still be live"
+        case .unsupported: return "Can't mute"
         }
-        let symbol: String
-        switch device.status {
-        case .muted:
-            symbol = "mic.slash"
-        case .live:
-            symbol = "mic"
-        case .bestEffort:
-            symbol = "exclamationmark.triangle"
-            item.badge = NSMenuItemBadge(string: "May still be live")
-        case .unsupported:
-            symbol = "exclamationmark.triangle"
-            item.badge = NSMenuItemBadge(string: "Can't mute")
-        }
-        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+    }
+
+    /// A row that only reports something. No action, so the system draws it dimmed.
+    private func infoItem(_ title: String, badge: String? = nil) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        if let badge { item.badge = NSMenuItemBadge(string: badge) }
         return item
     }
 
-    private func warningItem(_ title: String) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        item.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
+    private func checkItem(_ title: String, isOn: Bool, action: Selector) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        item.target = self
+        item.state = isOn ? .on : .off
+        return item
+    }
+
+    private func launchAtLoginItem() -> NSMenuItem {
+        guard LoginItem.isInstalled else {
+            return infoItem("Launch at Login", badge: "Install first")
+        }
+        let item = checkItem("Launch at Login", isOn: LoginItem.isEnabled, action: #selector(toggleLaunchAtLogin))
+        if LoginItem.needsApproval {
+            item.badge = NSMenuItemBadge(string: "Approve in Settings")
+        }
         return item
     }
 
@@ -133,9 +191,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         mic.toggle()
     }
 
+    @objc private func toggleHoldToTalk() {
+        holdToTalk.toggle()
+    }
+
     @objc private func toggleEmojiIcon() {
         useEmojiIcon.toggle()
         updateIcon()
+    }
+
+    @objc private func toggleLaunchAtLogin() {
+        do {
+            try LoginItem.setEnabled(!LoginItem.isEnabled)
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "Couldn't change Launch at Login"
+            alert.informativeText = error.localizedDescription
+            NSApp.activate()
+            alert.runModal()
+        }
     }
 
     /// The only exit that unmutes, because the menu item says so. Anything else that ends the

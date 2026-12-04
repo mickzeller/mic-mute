@@ -2,18 +2,21 @@
 
 A menu bar app that mutes the Mac's microphones with one hotkey, **⌃⌥M**, and only says "muted" when it has verified it.
 
-## Build and run
+## Install
 
 ```sh
-./build.sh
-open build/MicMute.app
+./install.sh
 ```
 
-Needs only the Xcode Command Line Tools. No dependencies.
+That builds the app, runs the security checks, copies it to `/Applications`, and starts it. Needs only the Xcode Command Line Tools. No dependencies.
 
-## What it does
+To build without installing, run `./build.sh` and open `build/MicMute.app`.
 
-- **⌃⌥M** (or the menu) toggles mute on every input device, not just the default one.
+## Using it
+
+- **Tap ⌃⌥M** to toggle mute. The menu does the same.
+- **Hold ⌃⌥M** while muted to talk. The mic goes live while you hold and re-mutes when you let go. A hold can only ever end in muted, so a slow press never leaves you live by accident. Turn it off in the menu if you'd rather the key only toggle.
+- **Launch at Login** is a menu toggle once the app is installed. It uses the system's login item service, so it's also listed under System Settings > General > Login Items.
 - A HUD flashes on every state change, including over fullscreen apps.
 - While muted, a watchdog re-mutes anything that gets unmuted behind its back and mutes mics that connect later (AirPods, USB). It reacts to CoreAudio notifications and also re-verifies once a second in case one is missed.
 
@@ -29,7 +32,7 @@ Orange shows up when a device has no mute switch (its input volume gets floored 
 
 ## Virtual devices
 
-Virtual and aggregate inputs (Microsoft Teams Audio, Krisp, Loopback) show in the menu with a "Virtual" badge and are left alone. They have no microphone of their own, so anything they relay from a real mic is already silent, and they don't count toward red or orange. If you have one that brings in audio from somewhere other than this Mac's mics (a network audio device, say), this app does not mute it.
+Virtual and aggregate inputs (Microsoft Teams Audio, Krisp, Loopback) are left alone and not shown in the menu. They have no microphone of their own, so anything they relay from a real mic is already silent, and they don't count toward red or orange. If you have one that brings in audio from somewhere other than this Mac's mics (a network audio device, say), this app does not mute it. `--status` lists them.
 
 ## Quitting
 
@@ -40,8 +43,10 @@ Virtual and aggregate inputs (Microsoft Teams Audio, Krisp, Loopback) show in th
 | Property | How |
 | --- | --- |
 | Can't record audio | Muting is a CoreAudio device property; the app never opens an audio stream. It's signed with the hardened runtime and no audio-input entitlement, so macOS enforces this too. |
-| Can't read keystrokes | The hotkey uses `RegisterEventHotKey`, which delivers only the registered combo. No Accessibility or Input Monitoring permission. |
+| Can't read keystrokes | The hotkey uses `RegisterEventHotKey`, which delivers only the registered combo. No Accessibility or Input Monitoring permission. While the hotkey is held, the app also polls whether Control and Option are still down; that's the only other keyboard state it looks at. |
 | No network | Nothing in the code opens a connection. |
+
+`./check.sh` tests the built app against this table: signature, hardened runtime, no entitlements, and no imports for recording, keyboard taps, networking, or running other programs. `install.sh` won't install a build that fails it. It's a sanity check on what the binary links against, not a proof.
 
 ## Limits
 
@@ -51,5 +56,5 @@ Virtual and aggregate inputs (Microsoft Teams Audio, Krisp, Loopback) show in th
 
 ## Handy
 
-- `build/MicMute.app/Contents/MacOS/MicMute --status` lists input devices and how each gets muted. Read-only.
-- The hotkey lives in `Sources/Config.swift`.
+- `/Applications/MicMute.app/Contents/MacOS/MicMute --status` lists input devices and how each is handled. Read-only.
+- The hotkey and the hold-to-talk threshold live in `Sources/Config.swift`.
