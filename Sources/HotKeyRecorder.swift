@@ -80,12 +80,12 @@ final class HotKeyRecorder: NSObject, NSWindowDelegate {
         }
 
         comboLabel.stringValue = combo.label
-        if combo.isValid {
+        if combo.isSafeToRecord {
             candidate = combo
             showHint("Release to save")
         } else {
             candidate = nil
-            showHint("Add ⌃, ⌥ or ⌘, or use an F-key", isProblem: true)
+            showHint("Include ⌃ or ⌥, or use an F-key", isProblem: true)
         }
     }
 

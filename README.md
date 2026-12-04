@@ -25,7 +25,7 @@ All in the menu, under Settings.
 | Setting | What it does |
 | --- | --- |
 | Hold to Talk | On by default. Turn it off if you'd rather the hotkey only toggle. |
-| Change Hotkey… | Press the combo you want. It needs ⌃, ⌥ or ⌘, unless it's an F-key. The current hotkey is paused while the window is open. |
+| Change Hotkey… | Press the combo you want. It needs ⌃ or ⌥ unless it's an F-key, so it can't take over an app shortcut like ⌘Q. The current hotkey is paused while the window is open. |
 | Start Muted | Mutes the mic every time the app launches. |
 | Launch at Login | Available once installed. Uses the system's login item service, so it's also listed under System Settings > General > Login Items. |
 | Sound Effects | On by default. A soft system sound per state, so you can tell muted from live without looking. |
