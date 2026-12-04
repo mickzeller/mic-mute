@@ -14,6 +14,8 @@ while pgrep -x MicMute >/dev/null; do sleep 0.1; done
 
 rm -rf "$DEST"
 ditto build/MicMute.app "$DEST"
+# One copy on the machine: the build output has done its job.
+rm -rf build/MicMute.app
 open "$DEST"
 
 echo "Installed and launched $DEST"
