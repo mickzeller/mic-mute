@@ -8,16 +8,31 @@ A menu bar app that mutes the Mac's microphones with one hotkey, **⌃⌥M**, an
 ./install.sh
 ```
 
-That builds the app, runs the security checks, copies it to `/Applications`, and starts it. Needs only the Xcode Command Line Tools. No dependencies.
+That builds the app, runs the security checks, copies it to `/Applications`, removes the build copy, and starts it. Needs only the Xcode Command Line Tools. No dependencies.
 
 To build without installing, run `./build.sh` and open `build/MicMute.app`.
 
 ## Using it
 
 - **Tap ⌃⌥M** to toggle mute. The menu does the same.
-- **Hold ⌃⌥M** while muted to talk. The mic goes live while you hold and re-mutes when you let go. A hold can only ever end in muted, so a slow press never leaves you live by accident. Turn it off in the menu if you'd rather the key only toggle.
-- **Launch at Login** is a menu toggle once the app is installed. It uses the system's login item service, so it's also listed under System Settings > General > Login Items.
+- **Hold ⌃⌥M** while muted to talk. The mic goes live while you hold and re-mutes when you let go. A hold can only ever end in muted, so a slow press never leaves you live by accident.
 - A HUD flashes on every state change, including over fullscreen apps.
+
+## Settings
+
+All in the menu, under Settings.
+
+| Setting | What it does |
+| --- | --- |
+| Hold to Talk | On by default. Turn it off if you'd rather the hotkey only toggle. |
+| Change Hotkey… | Press the combo you want. It needs ⌃, ⌥ or ⌘, unless it's an F-key. The current hotkey is paused while the window is open. |
+| Start Muted | Mutes the mic every time the app launches. |
+| Launch at Login | Available once installed. Uses the system's login item service, so it's also listed under System Settings > General > Login Items. |
+| Sound Effects | On by default. A soft system sound per state, so you can tell muted from live without looking. |
+| Emoji Icon | 🎙️ and 🤫 in place of the glyph and pill. |
+
+## Under the hood
+
 - While muted, a watchdog re-mutes anything that gets unmuted behind its back and mutes mics that connect later (AirPods, USB). It reacts to CoreAudio notifications and also re-verifies once a second in case one is missed.
 
 ## What the colors mean
@@ -43,7 +58,7 @@ Virtual and aggregate inputs (Microsoft Teams Audio, Krisp, Loopback) are left a
 | Property | How |
 | --- | --- |
 | Can't record audio | Muting is a CoreAudio device property; the app never opens an audio stream. It's signed with the hardened runtime and no audio-input entitlement, so macOS enforces this too. |
-| Can't read keystrokes | The hotkey uses `RegisterEventHotKey`, which delivers only the registered combo. No Accessibility or Input Monitoring permission. While the hotkey is held, the app also polls whether Control and Option are still down; that's the only other keyboard state it looks at. |
+| Can't read keystrokes | The hotkey uses `RegisterEventHotKey`, which delivers only the registered combo. No Accessibility or Input Monitoring permission. Two narrow exceptions: while the hotkey is held, the app polls whether its modifier keys are still down, and the Change Hotkey window sees the keys you press into it while it has focus, like any text field. |
 | No network | Nothing in the code opens a connection. |
 
 `./check.sh` tests the built app against this table: signature, hardened runtime, no entitlements, and no imports for recording, keyboard taps, networking, or running other programs. `install.sh` won't install a build that fails it. It's a sanity check on what the binary links against, not a proof.
@@ -57,4 +72,4 @@ Virtual and aggregate inputs (Microsoft Teams Audio, Krisp, Loopback) are left a
 ## Handy
 
 - `/Applications/MicMute.app/Contents/MacOS/MicMute --status` lists input devices and how each is handled. Read-only.
-- The hotkey and the hold-to-talk threshold live in `Sources/Config.swift`.
+- The hold-to-talk threshold and the sound choices live in `Sources/Config.swift`.

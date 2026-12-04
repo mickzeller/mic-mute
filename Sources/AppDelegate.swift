@@ -1,11 +1,9 @@
 import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
-    private static let emojiIconKey = "useEmojiIcon"
-    private static let holdToTalkKey = "holdToTalk"
-
     private let mic = MicController()
     private let hud = HUD()
+    private let recorder = HotKeyRecorder()
     private var statusItem: NSStatusItem!
     private var hotKey: HotKey?
     private var shownState: MicState?
@@ -15,48 +13,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return mic.isVerifiedMuted ? .muted : .mutedWithGaps
     }
 
-    private var useEmojiIcon: Bool {
-        get { UserDefaults.standard.bool(forKey: AppDelegate.emojiIconKey) }
-        set { UserDefaults.standard.set(newValue, forKey: AppDelegate.emojiIconKey) }
-    }
-
-    private var holdToTalk: Bool {
-        get { UserDefaults.standard.bool(forKey: AppDelegate.holdToTalkKey) }
-        set { UserDefaults.standard.set(newValue, forKey: AppDelegate.holdToTalkKey) }
-    }
-
     func applicationDidFinishLaunching(_ notification: Notification) {
-        UserDefaults.standard.register(defaults: [AppDelegate.holdToTalkKey: true])
+        Preferences.registerDefaults()
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
 
-        hotKey = HotKey(
-            keyCode: Config.hotKeyCode,
-            modifiers: Config.hotKeyModifiers,
-            onPress: { [weak self] in self?.hotKeyPressed() },
-            onRelease: { [weak self] in self?.hotKeyReleased() }
-        )
+        registerHotKey(Preferences.hotKey)
 
+        if Preferences.startMuted, !mic.isMuted {
+            mic.setMuted(true)
+        }
         mic.onChange = { [weak self] in self?.showCurrentState() }
         showCurrentState()
     }
 
-    /// The icon and the HUD are driven by the same verified state, so they can't disagree.
+    /// The icon, HUD and sound are all driven by the same verified state, so they can't disagree.
     private func showCurrentState() {
         let state = self.state
         guard state != shownState else { return }
         let isLaunch = shownState == nil
         shownState = state
         updateIcon()
-        if !isLaunch { hud.show(state) }
+        guard !isLaunch else { return }
+        hud.show(state)
+        if Preferences.playSounds { playSound(for: state) }
     }
 
     private func updateIcon() {
         guard let button = statusItem.button else { return }
-        if useEmojiIcon {
+        if Preferences.useEmojiIcon {
             button.image = nil
             button.title = StatusIcon.emoji(for: state)
         } else {
@@ -67,12 +55,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         button.setAccessibilityLabel(StatusIcon.description(for: state))
     }
 
+    private func playSound(for state: MicState) {
+        guard let sound = NSSound(named: Config.soundName(for: state)) else { return }
+        sound.stop() // named sounds are shared, and play() does nothing if one is mid-flight
+        sound.volume = Config.soundVolume
+        sound.play()
+    }
+
     // MARK: - Hotkey: tap to toggle, hold to talk
 
     /// Uptime at which the hotkey went down; nil while it's up.
     private var hotKeyDownSince: TimeInterval?
     private var pressUnmuted = false
     private var releaseMonitor: Timer?
+
+    @discardableResult
+    private func registerHotKey(_ combo: HotKeyCombo) -> Bool {
+        endHold()
+        hotKey = nil // release the old registration before asking for the new one
+        hotKey = HotKey(
+            keyCode: combo.keyCode,
+            modifiers: combo.carbonModifiers,
+            onPress: { [weak self] in self?.hotKeyPressed() },
+            onRelease: { [weak self] in self?.hotKeyReleased() }
+        )
+        return hotKey != nil
+    }
 
     private func hotKeyPressed() {
         guard hotKeyDownSince == nil else { return } // key repeat while held
@@ -82,8 +90,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         // Second opinion on the release. If the modifiers come up before the key, or the release
         // event never arrives, this still ends the hold, so push-to-talk can't get stuck on.
+        // (A hotkey with no modifiers, like a bare F-key, relies on the release event alone.)
+        let modifiers = Preferences.hotKey.modifiers
         let monitor = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
-            if !NSEvent.modifierFlags.contains(Config.menuModifiers) { self?.hotKeyReleased() }
+            if !NSEvent.modifierFlags.contains(modifiers) { self?.hotKeyReleased() }
         }
         RunLoop.main.add(monitor, forMode: .common)
         releaseMonitor = monitor
@@ -91,33 +101,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func hotKeyReleased() {
         guard let downSince = hotKeyDownSince else { return }
-        hotKeyDownSince = nil
-        releaseMonitor?.invalidate()
-        releaseMonitor = nil
+        endHold()
 
         // A long hold only ever re-mutes. A slow press can err toward muted, never toward live.
         let held = ProcessInfo.processInfo.systemUptime - downSince
-        if holdToTalk, pressUnmuted, held >= Config.holdToTalkThreshold, !mic.isMuted {
+        if Preferences.holdToTalk, pressUnmuted, held >= Config.holdToTalkThreshold, !mic.isMuted {
             mic.setMuted(true)
         }
+    }
+
+    private func endHold() {
+        hotKeyDownSince = nil
+        releaseMonitor?.invalidate()
+        releaseMonitor = nil
     }
 
     // MARK: - Menu
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        let combo = Preferences.hotKey
 
         let toggle = NSMenuItem(
             title: mic.isMuted ? "Unmute Microphone" : "Mute Microphone",
             action: #selector(toggleMute),
-            keyEquivalent: Config.menuKey
+            keyEquivalent: combo.keyEquivalent
         )
-        toggle.keyEquivalentModifierMask = Config.menuModifiers
+        toggle.keyEquivalentModifierMask = combo.modifiers
         toggle.target = self
         menu.addItem(toggle)
 
         if hotKey == nil {
-            menu.addItem(infoItem("Hotkey couldn't be registered"))
+            menu.addItem(infoItem("Hotkey \(combo.label) isn't active"))
         }
 
         menu.addItem(.separator())
@@ -135,13 +150,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         menu.addItem(.separator())
-        menu.addItem(checkItem(
-            "Hold \(Config.hotKeyLabel) to Talk",
-            isOn: holdToTalk,
-            action: #selector(toggleHoldToTalk)
-        ))
-        menu.addItem(launchAtLoginItem())
-        menu.addItem(checkItem("Emoji Icon", isOn: useEmojiIcon, action: #selector(toggleEmojiIcon)))
+        let settings = NSMenuItem(title: "Settings", action: nil, keyEquivalent: "")
+        settings.submenu = settingsMenu(combo: combo)
+        menu.addItem(settings)
 
         menu.addItem(.separator())
         let quit = NSMenuItem(
@@ -151,6 +162,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         )
         quit.target = self
         menu.addItem(quit)
+    }
+
+    private func settingsMenu(combo: HotKeyCombo) -> NSMenu {
+        let menu = NSMenu()
+        menu.addItem(checkItem(
+            "Hold \(combo.label) to Talk",
+            isOn: Preferences.holdToTalk,
+            action: #selector(toggleHoldToTalk)
+        ))
+        let change = NSMenuItem(title: "Change Hotkey…", action: #selector(changeHotKey), keyEquivalent: "")
+        change.target = self
+        menu.addItem(change)
+
+        menu.addItem(.separator())
+        menu.addItem(checkItem("Start Muted", isOn: Preferences.startMuted, action: #selector(toggleStartMuted)))
+        menu.addItem(launchAtLoginItem())
+
+        menu.addItem(.separator())
+        menu.addItem(checkItem("Sound Effects", isOn: Preferences.playSounds, action: #selector(toggleSounds)))
+        menu.addItem(checkItem("Emoji Icon", isOn: Preferences.useEmojiIcon, action: #selector(toggleEmojiIcon)))
+        return menu
     }
 
     private func badge(for status: InputDevice.Status) -> String {
@@ -187,17 +219,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return item
     }
 
+    // MARK: - Actions
+
     @objc private func toggleMute() {
         mic.toggle()
     }
 
     @objc private func toggleHoldToTalk() {
-        holdToTalk.toggle()
+        Preferences.holdToTalk.toggle()
+    }
+
+    @objc private func toggleStartMuted() {
+        Preferences.startMuted.toggle()
+    }
+
+    @objc private func toggleSounds() {
+        Preferences.playSounds.toggle()
     }
 
     @objc private func toggleEmojiIcon() {
-        useEmojiIcon.toggle()
+        Preferences.useEmojiIcon.toggle()
         updateIcon()
+    }
+
+    @objc private func changeHotKey() {
+        // Suspend the hotkey while recording, or pressing the current combo would toggle the mic.
+        endHold()
+        hotKey = nil
+        recorder.begin(
+            current: Preferences.hotKey,
+            accept: { [weak self] combo in
+                guard let self, self.registerHotKey(combo) else { return false }
+                Preferences.hotKey = combo
+                return true
+            },
+            onClose: { [weak self] in
+                // Cancelled, or the last attempt failed: put the saved hotkey back.
+                guard let self, self.hotKey == nil else { return }
+                self.registerHotKey(Preferences.hotKey)
+            }
+        )
     }
 
     @objc private func toggleLaunchAtLogin() {
