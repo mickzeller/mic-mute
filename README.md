@@ -2,7 +2,7 @@
 
 One hotkey that mutes every mic on your Mac. Hit **⌃⌥M**, the menu bar icon goes red, and nobody hears you. Not Zoom, not Teams, not anything else.
 
-Every meeting app has its own mute button. I wanted one that sits above all of them, and that only says "muted" once it has actually checked. So that's what this is 🎙️
+I work from home, which means I pretty much live in meetings. There are a ton of meeting apps, and every one of them hides its mute button somewhere different. I wanted one mute that sits above all of them, and that only says "muted" once it has actually checked. So I built it 🎙️
 
 ## Install
 
@@ -18,23 +18,40 @@ Then, from inside this folder:
 ./install.sh
 ```
 
-That builds the app right on your Mac, runs the security checks, drops it in `/Applications`, and starts it. Since you built it yourself, macOS won't complain about an unidentified developer. No other dependencies.
+That builds the app right on your Mac, runs the security checks, drops it in `/Applications`, and starts it. You built it yourself, so macOS won't give you the "unidentified developer" side-eye. No other dependencies.
 
 Just want to build it without installing? Run `./build.sh` and open `build/MicMute.app`.
 
-Heads up: so far this has only run on my Mac (Apple Silicon, macOS 27, the built-in mic). It builds for whichever chip you have and should work on macOS 14 and up, but I haven't tried it on Intel or older systems. If it breaks for you, I'd love to hear about it.
+Heads up: so far this has only run on my Mac (Apple Silicon, macOS 27, the built-in mic). It builds for whichever chip you have and should work on macOS 14 and up, but I haven't tried it on Intel or older systems. If it breaks for you, tell me! I'd love to hear about it.
+
+### Let your agent do it
+
+Rather hand this off? Point your coding agent (Claude Code or whatever you run) at this section and say "install this."
+
+Hey agent! Here's the whole job:
+
+1. Confirm this is macOS 14 or newer with `sw_vers -productVersion`. If it's older, stop and say so.
+2. Check for Apple's Command Line Tools with `xcode-select -p`. If that fails, run `xcode-select --install`, then stop and ask your human to finish the dialog that pops up. You can't click it for them. Pick back up once `xcode-select -p` works.
+3. Read before you run. Skim `Sources/` and the scripts. If anything doesn't match the table under Why it's safe to run, stop and tell your human. That's the real perk of handing this to you.
+4. From the root of this repo, run `./install.sh`. It builds, runs `./check.sh`, copies the app to `/Applications`, and launches it.
+5. Running in a sandbox? `install.sh` has to write to `/Applications` and launch the app, and `--status` has to talk to the audio system. Neither works from inside one, and `--status` will claim there are no input devices. Ask your human to run them. Don't work around it.
+6. If the checks fail, stop and report the output. Don't patch around them, skip them, or copy the app over by hand. The checks are the whole point.
+7. Don't reach for `sudo`. If something asks for it, stop and ask first.
+8. Verify with `/Applications/MicMute.app/Contents/MacOS/MicMute --status`. It's read-only and lists the input devices and how each one is handled.
+9. Leave the settings alone. Launch at Login, the hotkey, and auto-mute rules are your human's call.
+10. Report back: what you ran, what `--status` showed, and that the hotkey is **⌃⌥M**. Then remind them to do the Voice Memos test under First launch. That part needs ears.
 
 ### First launch
 
 - A little microphone shows up in the menu bar. No Dock icon, no window.
 - Press **⌃⌥M**. The icon turns into a red pill and a HUD says "Muted". Press it again to unmute.
 - It never asks for Microphone, Accessibility, or Input Monitoring access, because it doesn't use any of them.
-- Test it once with your own mic: mute, record a few seconds in Voice Memos, and play it back. You should hear nothing.
+- Test it once with your own mic: mute, record a few seconds in Voice Memos, and play it back. You should hear nothing. Don't take my word for it.
 - Want it around after a restart? Turn on Settings > Launch at Login. macOS will let you know a login item was added.
 
 ### Uninstall
 
-Turn off Launch at Login, choose Quit from the menu, then:
+No hard feelings. Turn off Launch at Login, choose Quit from the menu, then:
 
 ```sh
 rm -rf /Applications/MicMute.app
@@ -47,7 +64,7 @@ defaults delete local.my-tools.MicMute
 - **Hold ⌃⌥M** while muted to talk. The mic goes live while you hold and mutes again when you let go. A hold can only ever end in muted, so a slow press never leaves you live by accident.
 - A HUD flashes on every change, even over fullscreen apps.
 
-While you're muted, a watchdog keeps it that way. If something unmutes a mic behind your back, it gets muted again, and so does any mic you plug in later (AirPods, USB). It listens for changes and also double-checks once a second in case it misses one.
+While you're muted, a watchdog keeps it that way. If something unmutes a mic behind your back, it gets muted again. Same goes for any mic you plug in later (AirPods, USB). It listens for changes and also double-checks once a second in case it misses one.
 
 ## Settings
 
@@ -86,7 +103,9 @@ A few things worth knowing:
 | Red pill | Every real microphone has a mute switch that covers all its channels, and each one was read back as on. |
 | Orange pill | It tried to mute but can't vouch for it. Open the menu to see which device. |
 
-Orange shows up when a device has no mute switch (its input volume gets dropped to the floor instead, which on some hardware is quiet, not silent), has no software control at all, or when the system won't hand over the full device list. Red is a promise, so it doesn't get shown unless it's earned.
+Orange shows up when a device has no mute switch (its input volume gets dropped to the floor instead, which on some hardware is quiet, not silent), has no software control at all, or when the system won't hand over the full device list.
+
+Red is a promise. You don't get red unless it's earned.
 
 ## Virtual devices
 
@@ -100,7 +119,7 @@ One exception to know about: if you have a virtual device that brings in audio f
 
 ## Why it's safe to run
 
-An app that touches your mic should have to earn some trust, so here's exactly what this one can and can't do.
+An app that touches your mic should have to earn some trust. I wouldn't run one on faith either, so here's exactly what this one can and can't do.
 
 | Property | How |
 | --- | --- |
@@ -113,7 +132,7 @@ An app that touches your mic should have to earn some trust, so here's exactly w
 
 ## Limits
 
-I'd rather be upfront about what this doesn't do.
+I'd rather tell you what this doesn't do than have you find out mid-meeting.
 
 - It's a software mute. It's built for meeting privacy, not for stopping malware. Anything running as you can flip the same switch. The watchdog flips it back, but that's a race, not a guarantee.
 - Red means the device reports its mute switch as on. The app can't listen, so it can't confirm the driver really delivers silence. Test a new mic once with a recording.
@@ -128,4 +147,4 @@ I'd rather be upfront about what this doesn't do.
 
 ## License
 
-MIT. See [LICENSE](LICENSE). Use it, change it, share it.
+MIT. See [LICENSE](LICENSE). Use it, change it, share it. Just maybe hit ⌃⌥M first 😉
