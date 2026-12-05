@@ -9,6 +9,7 @@ enum Preferences {
         static let playSounds = "playSounds"
         static let startMuted = "startMuted"
         static let hotKey = "hotKey"
+        static let autoMuteApps = "autoMuteApps"
     }
 
     private static let store = UserDefaults.standard
@@ -45,5 +46,17 @@ enum Preferences {
             return combo
         }
         set { store.set(try? JSONEncoder().encode(newValue), forKey: Key.hotKey) }
+    }
+
+    static var autoMuteApps: [AutoMuteApp] {
+        get {
+            guard let data = store.data(forKey: Key.autoMuteApps),
+                  let apps = try? JSONDecoder().decode([AutoMuteApp].self, from: data) else { return [] }
+            return Array(apps.filter(\.isValid).prefix(AutoMuteApp.limit))
+        }
+        set {
+            let apps = Array(newValue.prefix(AutoMuteApp.limit))
+            store.set(try? JSONEncoder().encode(apps), forKey: Key.autoMuteApps)
+        }
     }
 }

@@ -1,7 +1,7 @@
 import AppKit
 
-// `MicMute --status` prints what CoreAudio reports for each input device and exits.
-// Read-only: handy for checking how a new mic will be handled.
+// `MicMute --status` prints what CoreAudio reports for each input device, and which apps
+// are recording, then exits. Read-only: handy for checking how a new mic or app will be handled.
 if CommandLine.arguments.contains("--status") {
     let defaultID = InputDevice.defaultInput()?.id
     let enumeration = InputDevice.enumerate()
@@ -19,6 +19,10 @@ if CommandLine.arguments.contains("--status") {
         print("\(marker) \(device.name)  [\(state); \(device.controlDescription)]")
     }
     if !enumeration.complete { print("Warning: CoreAudio didn't return the full device list.") }
+
+    // The names an auto-mute rule has to match. Command-line tools have no bundle ID.
+    let recording = Set(AudioProcess.all().filter(\.isRecording).map { $0.bundleID ?? "(a command-line tool)" })
+    print(recording.isEmpty ? "Nothing is recording." : "Recording now: \(recording.sorted().joined(separator: ", "))")
     exit(0)
 }
 

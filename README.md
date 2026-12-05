@@ -27,9 +27,25 @@ All in the menu, under Settings.
 | Hold to Talk | On by default. Turn it off if you'd rather the hotkey only toggle. |
 | Change Hotkey… | Press the combo you want. It needs ⌃ or ⌥ unless it's an F-key, so it can't take over an app shortcut like ⌘Q. The current hotkey is paused while the window is open. |
 | Start Muted | Mutes the mic every time the app launches. |
+| Auto-Mute | Mutes the mic for the apps you tick. See below. |
 | Launch at Login | Available once installed. Uses the system's login item service, so it's also listed under System Settings > General > Login Items. |
 | Sound Effects | On by default. A soft system sound per state, so you can tell muted from live without looking. |
 | Emoji Icon | 🎙️ and 🤫 in place of the glyph and pill. |
+
+## Auto-mute
+
+Tick apps under Settings > Auto-Mute, or add any app with Choose App…, and the mic gets muted at the two moments one of them is about to want it:
+
+- **It opens.** Covers clicking a meeting link that launches the app.
+- **It starts recording.** Covers joining a call in an app that was already running.
+
+This is the same global mute as the hotkey, so every app goes quiet, not just that one. Unmute with the hotkey when you want to talk. A rule can only ever mute; nothing an app does turns the mic on.
+
+Worth knowing:
+
+- The recording trigger fires after the app has opened the mic, so a fraction of a second of audio can get through before the mute lands. The launch trigger has no such gap.
+- A rule matches the app and its helper processes. An app that records through an unrelated system process only gets the launch trigger. Run `--status` during a call to see which name is recording.
+- An app that reopens its stream within a few seconds (switching to AirPods mid-call) doesn't count as starting again, so it won't re-mute you mid-sentence.
 
 ## Under the hood
 
@@ -59,6 +75,7 @@ Virtual and aggregate inputs (Microsoft Teams Audio, Krisp, Loopback) are left a
 | --- | --- |
 | Can't record audio | Muting is a CoreAudio device property; the app never opens an audio stream. It's signed with the hardened runtime and no audio-input entitlement, so macOS enforces this too. |
 | Can't read keystrokes | The hotkey uses `RegisterEventHotKey`, which delivers only the registered combo. No Accessibility or Input Monitoring permission. Two narrow exceptions: while the hotkey is held, the app polls whether its modifier keys are still down, and the Change Hotkey window sees the keys you press into it while it has focus, like any text field. |
+| Sees who's recording, not what | Auto-mute reads CoreAudio's list of which apps have the mic open, the same information behind the orange dot in the menu bar. It's names only, with no audio in it, and it needs no permission. |
 | No network | Nothing in the code opens a connection. |
 
 `./check.sh` tests the built app against this table: signature, hardened runtime, no entitlements, and no imports for recording, keyboard taps, networking, or running other programs. `install.sh` won't install a build that fails it. It's a sanity check on what the binary links against, not a proof.
@@ -71,5 +88,5 @@ Virtual and aggregate inputs (Microsoft Teams Audio, Krisp, Loopback) are left a
 
 ## Handy
 
-- `/Applications/MicMute.app/Contents/MacOS/MicMute --status` lists input devices and how each is handled. Read-only.
+- `/Applications/MicMute.app/Contents/MacOS/MicMute --status` lists input devices, how each is handled, and which apps are recording. Read-only.
 - The hold-to-talk threshold and the sound choices live in `Sources/Config.swift`.

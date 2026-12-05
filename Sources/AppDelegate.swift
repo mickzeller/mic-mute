@@ -1,7 +1,9 @@
 import AppKit
+import UniformTypeIdentifiers
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let mic = MicController()
+    private let activity = AppActivityWatcher()
     private let hud = HUD()
     private let recorder = HotKeyRecorder()
     private var statusItem: NSStatusItem!
@@ -28,6 +30,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         mic.onChange = { [weak self] in self?.showCurrentState() }
         showCurrentState()
+
+        // A launch is matched to the app itself; recording may come from one of its helpers.
+        activity.onLaunch = { [weak self] bundleID in
+            self?.autoMute { $0.isApp(bundleID) }
+        }
+        activity.onRecordingStart = { [weak self] bundleID in
+            self?.autoMute { $0.owns(process: bundleID) }
+        }
+    }
+
+    /// A rule can only ever mute. Nothing an app does can turn the mic on.
+    private func autoMute(ifAnyRule matches: (AutoMuteApp) -> Bool) {
+        guard !mic.isMuted, Preferences.autoMuteApps.contains(where: matches) else { return }
+        mic.setMuted(true)
     }
 
     /// The icon, HUD and sound are all driven by the same verified state, so they can't disagree.
@@ -178,12 +194,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         menu.addItem(.separator())
         menu.addItem(checkItem("Start Muted", isOn: Preferences.startMuted, action: #selector(toggleStartMuted)))
+        menu.addItem(autoMuteItem())
         menu.addItem(launchAtLoginItem())
 
         menu.addItem(.separator())
         menu.addItem(checkItem("Sound Effects", isOn: Preferences.playSounds, action: #selector(toggleSounds)))
         menu.addItem(checkItem("Emoji Icon", isOn: Preferences.useEmojiIcon, action: #selector(toggleEmojiIcon)))
         return menu
+    }
+
+    private func autoMuteItem() -> NSMenuItem {
+        let rules = Preferences.autoMuteApps
+        let suggestions = AutoMuteApp.suggestions.filter { suggestion in
+            suggestion.installedURL != nil && !rules.contains { $0.isApp(suggestion.bundleID) }
+        }
+
+        let menu = NSMenu()
+        menu.addItem(.sectionHeader(title: "Mute when these open or start recording"))
+        for app in rules { menu.addItem(autoMuteRow(app, isOn: true)) }
+        for app in suggestions { menu.addItem(autoMuteRow(app, isOn: false)) }
+        if rules.isEmpty && suggestions.isEmpty {
+            menu.addItem(infoItem("None yet"))
+        }
+        menu.addItem(.separator())
+        let choose = NSMenuItem(title: "Choose App…", action: #selector(chooseAutoMuteApp), keyEquivalent: "")
+        choose.target = self
+        menu.addItem(choose)
+
+        let item = NSMenuItem(title: "Auto-Mute", action: nil, keyEquivalent: "")
+        item.submenu = menu
+        if !rules.isEmpty { item.badge = NSMenuItemBadge(count: rules.count) }
+        return item
+    }
+
+    private func autoMuteRow(_ app: AutoMuteApp, isOn: Bool) -> NSMenuItem {
+        let item = checkItem(app.name, isOn: isOn, action: #selector(toggleAutoMuteApp(_:)))
+        item.representedObject = app
+        item.image = app.menuIcon
+        return item
     }
 
     private func badge(for status: InputDevice.Status) -> String {
@@ -232,6 +280,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggleStartMuted() {
         Preferences.startMuted.toggle()
+    }
+
+    /// Unticking a rule removes it. A suggested app stays in the list unticked; a chosen one disappears.
+    @objc private func toggleAutoMuteApp(_ sender: NSMenuItem) {
+        guard let app = sender.representedObject as? AutoMuteApp else { return }
+        var rules = Preferences.autoMuteApps
+        if let index = rules.firstIndex(where: { $0.isApp(app.bundleID) }) {
+            rules.remove(at: index)
+        } else {
+            rules.append(app)
+        }
+        Preferences.autoMuteApps = rules
+    }
+
+    @objc private func chooseAutoMuteApp() {
+        let panel = NSOpenPanel()
+        panel.message = "Choose an app. The mic will be muted whenever it opens or starts recording."
+        panel.prompt = "Add"
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.allowedContentTypes = [.application]
+        panel.allowsMultipleSelection = false
+        NSApp.activate()
+        panel.begin { response in
+            guard response == .OK, let url = panel.url, let app = AutoMuteApp(appURL: url) else { return }
+            var rules = Preferences.autoMuteApps
+            guard !rules.contains(where: { $0.isApp(app.bundleID) }) else { return }
+            rules.append(app)
+            Preferences.autoMuteApps = rules
+        }
     }
 
     @objc private func toggleSounds() {

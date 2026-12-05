@@ -9,6 +9,18 @@ func propertyAddress(
     AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: element)
 }
 
+func audioObjectString(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector) -> String? {
+    var address = propertyAddress(selector)
+    var value: Unmanaged<CFString>?
+    var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+    guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, &value) == noErr, let value else { return nil }
+    // These strings come from drivers, hardware and other apps; keep control characters out of menus and terminals.
+    let scalars = (value.takeRetainedValue() as String).unicodeScalars
+        .filter { !CharacterSet.controlCharacters.contains($0) }
+        .prefix(80)
+    return String(String.UnicodeScalarView(scalars))
+}
+
 /// A CoreAudio device with input channels: a mic, or something presenting itself as one.
 ///
 /// Everything here goes through device *properties*. We never open an audio stream,
@@ -51,8 +63,8 @@ struct InputDevice {
         // Unknown transport is treated as a real mic: the cautious side to err on.
         self.isRelay = known
             && (transport == kAudioDeviceTransportTypeVirtual || transport == kAudioDeviceTransportTypeAggregate)
-        self.name = InputDevice.readString(id, kAudioObjectPropertyName) ?? "Unknown Device"
-        self.uid = InputDevice.readString(id, kAudioDevicePropertyDeviceUID) ?? "device-\(id)"
+        self.name = audioObjectString(id, kAudioObjectPropertyName) ?? "Unknown Device"
+        self.uid = audioObjectString(id, kAudioDevicePropertyDeviceUID) ?? "device-\(id)"
     }
 
     static func enumerate() -> Enumeration {
@@ -217,17 +229,6 @@ struct InputDevice {
         return buffers.reduce(0) { $0 + Int($1.mNumberChannels) }
     }
 
-    private static func readString(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector) -> String? {
-        var address = propertyAddress(selector)
-        var value: Unmanaged<CFString>?
-        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
-        guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, &value) == noErr, let value else { return nil }
-        // Device names come from drivers and hardware; keep control characters out of menus and terminals.
-        let scalars = (value.takeRetainedValue() as String).unicodeScalars
-            .filter { !CharacterSet.controlCharacters.contains($0) }
-            .prefix(80)
-        return String(String.UnicodeScalarView(scalars))
-    }
 }
 
 /// Input volumes we zeroed, persisted so a crash while muted can't lose the original level.
