@@ -1,93 +1,131 @@
 # MicMute
 
-A menu bar app that mutes the Mac's microphones with one hotkey, **⌃⌥M**, and only says "muted" when it has verified it.
+One hotkey that mutes every mic on your Mac. Hit **⌃⌥M**, the menu bar icon goes red, and nobody hears you. Not Zoom, not Teams, not anything else.
+
+Every meeting app has its own mute button. I wanted one that sits above all of them, and that only says "muted" once it has actually checked. So that's what this is 🎙️
 
 ## Install
+
+You'll need macOS 14 or newer and Apple's Command Line Tools. Never installed those? Run this first and follow the prompt. It's free and takes a few minutes.
+
+```sh
+xcode-select --install
+```
+
+Then, from inside this folder:
 
 ```sh
 ./install.sh
 ```
 
-That builds the app, runs the security checks, copies it to `/Applications`, removes the build copy, and starts it. Needs only the Xcode Command Line Tools. No dependencies.
+That builds the app right on your Mac, runs the security checks, drops it in `/Applications`, and starts it. Since you built it yourself, macOS won't complain about an unidentified developer. No other dependencies.
 
-To build without installing, run `./build.sh` and open `build/MicMute.app`.
+Just want to build it without installing? Run `./build.sh` and open `build/MicMute.app`.
+
+Heads up: so far this has only run on my Mac (Apple Silicon, macOS 27, the built-in mic). It builds for whichever chip you have and should work on macOS 14 and up, but I haven't tried it on Intel or older systems. If it breaks for you, I'd love to hear about it.
+
+### First launch
+
+- A little microphone shows up in the menu bar. No Dock icon, no window.
+- Press **⌃⌥M**. The icon turns into a red pill and a HUD says "Muted". Press it again to unmute.
+- It never asks for Microphone, Accessibility, or Input Monitoring access, because it doesn't use any of them.
+- Test it once with your own mic: mute, record a few seconds in Voice Memos, and play it back. You should hear nothing.
+- Want it around after a restart? Turn on Settings > Launch at Login. macOS will let you know a login item was added.
+
+### Uninstall
+
+Turn off Launch at Login, choose Quit from the menu, then:
+
+```sh
+rm -rf /Applications/MicMute.app
+defaults delete local.my-tools.MicMute
+```
 
 ## Using it
 
-- **Tap ⌃⌥M** to toggle mute. The menu does the same.
-- **Hold ⌃⌥M** while muted to talk. The mic goes live while you hold and re-mutes when you let go. A hold can only ever end in muted, so a slow press never leaves you live by accident.
-- A HUD flashes on every state change, including over fullscreen apps.
+- **Tap ⌃⌥M** to toggle mute. The menu does the same thing.
+- **Hold ⌃⌥M** while muted to talk. The mic goes live while you hold and mutes again when you let go. A hold can only ever end in muted, so a slow press never leaves you live by accident.
+- A HUD flashes on every change, even over fullscreen apps.
+
+While you're muted, a watchdog keeps it that way. If something unmutes a mic behind your back, it gets muted again, and so does any mic you plug in later (AirPods, USB). It listens for changes and also double-checks once a second in case it misses one.
 
 ## Settings
 
-All in the menu, under Settings.
+Everything lives in the menu, under Settings.
 
 | Setting | What it does |
 | --- | --- |
 | Hold to Talk | On by default. Turn it off if you'd rather the hotkey only toggle. |
-| Change Hotkey… | Press the combo you want. It needs ⌃ or ⌥ unless it's an F-key, so it can't take over an app shortcut like ⌘Q. The current hotkey is paused while the window is open. |
+| Change Hotkey… | Press the combo you want. It needs ⌃ or ⌥ unless it's an F-key, so it can't steal an app shortcut like ⌘Q. Your current hotkey is paused while the window is open. |
 | Start Muted | Mutes the mic every time the app launches. |
-| Auto-Mute | Mutes the mic for the apps you tick. See below. |
-| Launch at Login | Available once installed. Uses the system's login item service, so it's also listed under System Settings > General > Login Items. |
-| Sound Effects | On by default. A soft system sound per state, so you can tell muted from live without looking. |
-| Emoji Icon | 🎙️ and 🤫 in place of the glyph and pill. |
+| Auto-Mute | Mutes the mic for the apps you tick. More on that below. |
+| Launch at Login | Available once it's installed. It uses the system's login item service, so you'll also see it under System Settings > General > Login Items. |
+| Sound Effects | On by default. A soft sound for each state, so you can tell muted from live without looking. |
+| Emoji Icon | 🎙️ and 🤫 instead of the glyph and pill. |
 
 ## Auto-mute
 
-Tick apps under Settings > Auto-Mute, or add any app with Choose App…, and the mic gets muted at the two moments one of them is about to want it:
+This one's my favorite. Tick apps under Settings > Auto-Mute, or add any app with Choose App…, and the mic gets muted at the two moments that app is about to want it:
 
-- **It opens.** Covers clicking a meeting link that launches the app.
-- **It starts recording.** Covers joining a call in an app that was already running.
+- **It opens.** That covers clicking a meeting link that launches the app.
+- **It starts recording.** That covers joining a call in an app that was already running.
 
-This is the same global mute as the hotkey, so every app goes quiet, not just that one. Unmute with the hotkey when you want to talk. A rule can only ever mute; nothing an app does turns the mic on.
+So you always walk into a meeting muted. It's the same global mute as the hotkey, which means every app goes quiet, not just that one. Hit the hotkey when you're ready to talk. A rule can only ever mute. Nothing an app does can turn your mic on.
 
-Worth knowing:
+A few things worth knowing:
 
-- The recording trigger fires after the app has opened the mic, so a fraction of a second of audio can get through before the mute lands. The launch trigger has no such gap.
-- A rule matches the app and its helper processes. An app that records through an unrelated system process only gets the launch trigger. Run `--status` during a call to see which name is recording.
-- An app that reopens its stream within a few seconds (switching to AirPods mid-call) doesn't count as starting again, so it won't re-mute you mid-sentence.
-
-## Under the hood
-
-- While muted, a watchdog re-mutes anything that gets unmuted behind its back and mutes mics that connect later (AirPods, USB). It reacts to CoreAudio notifications and also re-verifies once a second in case one is missed.
+- The recording trigger fires after the app has already opened the mic, so a fraction of a second of audio can sneak through before the mute lands. The launch trigger doesn't have that gap.
+- A rule matches the app and its helper processes. Some apps record through an unrelated system process, and those only get the launch trigger. Run `--status` during a call to see which name is actually recording.
+- If an app reopens its stream within a few seconds (say you switch to AirPods mid-call), that doesn't count as starting again. You won't get muted mid-sentence.
 
 ## What the colors mean
 
 | Icon | Meaning |
 | --- | --- |
-| Plain mic | Live. |
-| Red pill | Every real microphone has a mute switch covering all its channels, and each one was read back as on. |
-| Orange pill | Mute was attempted but can't be vouched for. Open the menu to see which device. |
+| Plain mic | You're live. |
+| Red pill | Every real microphone has a mute switch that covers all its channels, and each one was read back as on. |
+| Orange pill | It tried to mute but can't vouch for it. Open the menu to see which device. |
 
-Orange shows up when a device has no mute switch (its input volume gets floored instead, which on some hardware is quiet rather than silent), has no software control at all, or when CoreAudio wouldn't return the full device list.
+Orange shows up when a device has no mute switch (its input volume gets dropped to the floor instead, which on some hardware is quiet, not silent), has no software control at all, or when the system won't hand over the full device list. Red is a promise, so it doesn't get shown unless it's earned.
 
 ## Virtual devices
 
-Virtual and aggregate inputs (Microsoft Teams Audio, Krisp, Loopback) are left alone and not shown in the menu. They have no microphone of their own, so anything they relay from a real mic is already silent, and they don't count toward red or orange. If you have one that brings in audio from somewhere other than this Mac's mics (a network audio device, say), this app does not mute it. `--status` lists them.
+Virtual and aggregate inputs (Microsoft Teams Audio, Krisp, Loopback) are left alone and don't show in the menu. They have no microphone of their own, so anything they pass along from a real mic is already silent, and they don't count toward red or orange.
+
+One exception to know about: if you have a virtual device that brings in audio from somewhere other than this Mac's mics (a network audio device, for example), this app doesn't mute it. `--status` lists them.
 
 ## Quitting
 
-**Quit and Unmute** in the menu is the only exit that unmutes. If the app ends any other way while muted (crash, kill, logout), the mic stays muted with no indicator. Relaunch it and it picks the muted state back up.
+**Quit and Unmute** in the menu is the only exit that unmutes. If the app goes away any other way while you're muted (crash, kill, logout), the mic stays muted with no indicator. Open it again and it picks the muted state right back up.
 
 ## Why it's safe to run
 
+An app that touches your mic should have to earn some trust, so here's exactly what this one can and can't do.
+
 | Property | How |
 | --- | --- |
-| Can't record audio | Muting is a CoreAudio device property; the app never opens an audio stream. It's signed with the hardened runtime and no audio-input entitlement, so macOS enforces this too. |
-| Can't read keystrokes | The hotkey uses `RegisterEventHotKey`, which delivers only the registered combo. No Accessibility or Input Monitoring permission. Two narrow exceptions: while the hotkey is held, the app polls whether its modifier keys are still down, and the Change Hotkey window sees the keys you press into it while it has focus, like any text field. |
-| Sees who's recording, not what | Auto-mute reads CoreAudio's list of which apps have the mic open, the same information behind the orange dot in the menu bar. It's names only, with no audio in it, and it needs no permission. |
+| Can't record audio | Muting is a CoreAudio device property. The app never opens an audio stream. It's signed with the hardened runtime and no audio-input entitlement, so macOS enforces this too. |
+| Can't read keystrokes | The hotkey uses `RegisterEventHotKey`, which only delivers the combo you registered. No Accessibility or Input Monitoring permission. Two narrow exceptions: while the hotkey is held, the app checks whether its modifier keys are still down, and the Change Hotkey window sees the keys you press into it while it has focus, like any text field would. |
+| Sees who's recording, not what | Auto-mute reads CoreAudio's list of which apps have the mic open, the same info behind the orange dot in the menu bar. It's names only, there's no audio in it, and it needs no permission. |
 | No network | Nothing in the code opens a connection. |
 
-`./check.sh` tests the built app against this table: signature, hardened runtime, no entitlements, and no imports for recording, keyboard taps, networking, or running other programs. `install.sh` won't install a build that fails it. It's a sanity check on what the binary links against, not a proof.
+`./check.sh` tests the built app against that table: signature, hardened runtime, no entitlements, and no imports for recording, keyboard taps, networking, or running other programs. `install.sh` won't install a build that fails it. To be clear, it's a sanity check on what the binary links against, not a proof.
 
 ## Limits
 
-- This is a software mute. It's meant for meeting privacy, not for stopping malware: anything running as you can flip the same switch. The watchdog flips it back, but that's a race, not a guarantee.
-- Red means the device reports its mute switch as on. The app can't listen, so it can't confirm the driver actually delivers silence. Test a new mic once with a recording.
+I'd rather be upfront about what this doesn't do.
+
+- It's a software mute. It's built for meeting privacy, not for stopping malware. Anything running as you can flip the same switch. The watchdog flips it back, but that's a race, not a guarantee.
+- Red means the device reports its mute switch as on. The app can't listen, so it can't confirm the driver really delivers silence. Test a new mic once with a recording.
 - The hardened runtime protects this signed build only. It isn't a sandbox.
+- There's no per-app mute. macOS puts the mute on the microphone itself, before any app gets the audio, so it's all or nothing.
 
 ## Handy
 
-- `/Applications/MicMute.app/Contents/MacOS/MicMute --status` lists input devices, how each is handled, and which apps are recording. Read-only.
+- `/Applications/MicMute.app/Contents/MacOS/MicMute --status` lists your input devices, how each one is handled, and which apps are recording. Read-only.
 - The hold-to-talk threshold and the sound choices live in `Sources/Config.swift`.
 - The app icon is drawn in code. Edit `icon/draw.swift` and run `icon/make.sh` to redraw it.
+
+## License
+
+MIT. See [LICENSE](LICENSE). Use it, change it, share it.
