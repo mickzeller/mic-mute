@@ -90,3 +90,4 @@ Virtual and aggregate inputs (Microsoft Teams Audio, Krisp, Loopback) are left a
 
 - `/Applications/MicMute.app/Contents/MacOS/MicMute --status` lists input devices, how each is handled, and which apps are recording. Read-only.
 - The hold-to-talk threshold and the sound choices live in `Sources/Config.swift`.
+- The app icon is drawn in code. Edit `icon/draw.swift` and run `icon/make.sh` to redraw it.

@@ -7,7 +7,7 @@ APP="build/MicMute.app"
 BINARY="$APP/Contents/MacOS/MicMute"
 
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 swiftc -O -swift-version 5 \
     -target "$(uname -m)-apple-macos14.0" \
@@ -16,6 +16,8 @@ swiftc -O -swift-version 5 \
     -o "$BINARY"
 
 cp Info.plist "$APP/Contents/Info.plist"
+# Drawn by icon/make.sh and checked in, so building doesn't depend on redrawing it.
+cp icon/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 # Ad-hoc signature with the hardened runtime and NO entitlements. Without the
 # audio-input entitlement the OS refuses to let this process record, so
