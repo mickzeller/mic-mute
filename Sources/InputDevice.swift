@@ -184,25 +184,33 @@ struct InputDevice {
         return AudioObjectIsPropertySettable(id, &address, &settable) == noErr && settable.boolValue
     }
 
-    private func read<T: ExpressibleByIntegerLiteral & BitwiseCopyable>(
+    // Only ever used with UInt32 and Float32. The explicit pointers keep this building on
+    // Swift 5 toolchains, which don't have the BitwiseCopyable constraint newer compilers want.
+    private func read<T: ExpressibleByIntegerLiteral>(
         _ selector: AudioObjectPropertySelector,
         element: AudioObjectPropertyElement
     ) -> T? {
         var address = propertyAddress(selector, scope: kAudioObjectPropertyScopeInput, element: element)
         var value: T = 0
         var size = UInt32(MemoryLayout<T>.size)
-        return AudioObjectGetPropertyData(id, &address, 0, nil, &size, &value) == noErr ? value : nil
+        let status = withUnsafeMutablePointer(to: &value) {
+            AudioObjectGetPropertyData(id, &address, 0, nil, &size, $0)
+        }
+        return status == noErr ? value : nil
     }
 
     @discardableResult
-    private func write<T: BitwiseCopyable>(
+    private func write<T>(
         _ selector: AudioObjectPropertySelector,
         element: AudioObjectPropertyElement,
         value: T
     ) -> Bool {
         var address = propertyAddress(selector, scope: kAudioObjectPropertyScopeInput, element: element)
-        var value = value
-        return AudioObjectSetPropertyData(id, &address, 0, nil, UInt32(MemoryLayout<T>.size), &value) == noErr
+        let size = UInt32(MemoryLayout<T>.size)
+        let status = withUnsafePointer(to: value) {
+            AudioObjectSetPropertyData(id, &address, 0, nil, size, $0)
+        }
+        return status == noErr
     }
 
     /// nil means the query failed, which is different from "has no input channels".
