@@ -111,8 +111,11 @@ final class MicController {
     }
 
     private static func defaultMicIsSilenced() -> Bool {
-        guard let device = InputDevice.defaultInput(), !device.isRelay else { return false }
-        return device.isSilenced
+        guard let device = InputDevice.defaultInput() else { return false }
+        guard device.isRelay else { return device.isSilenced }
+        // A virtual default (Krisp, Teams Audio) has no mute of its own to read, so go by the real mics behind it.
+        let mics = InputDevice.enumerate().devices.filter { !$0.isRelay }
+        return !mics.isEmpty && mics.allSatisfy(\.isSilenced)
     }
 
     // MARK: - Listeners
